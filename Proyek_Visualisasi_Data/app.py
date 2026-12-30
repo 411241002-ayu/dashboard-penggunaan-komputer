@@ -3,6 +3,7 @@ import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+from pathlib import Path
 
 # =====================================================
 # 1. KONFIGURASI DASHBOARD
@@ -63,18 +64,44 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 @st.cache_data
 def load_data():
 
-    data = pd.read_csv(
+    folder_aplikasi = Path(__file__).resolve().parent
+
+    lokasi_dataset = (
+        folder_aplikasi /
         "dataset_penggunaan_komputer_bersih.csv"
     )
 
+    if not lokasi_dataset.exists():
+        raise FileNotFoundError(
+            f"Dataset tidak ditemukan: {lokasi_dataset}. "
+            "Pastikan file CSV berada satu folder dengan app.py."
+        )
+
+    data = pd.read_csv(lokasi_dataset)
+
+    kolom_wajib = [
+        "Tahun",
+        "Wilayah",
+        "Klasifikasi_Daerah",
+        "Persentase"
+    ]
+
+    kolom_hilang = [
+        kolom for kolom in kolom_wajib
+        if kolom not in data.columns
+    ]
+
+    if kolom_hilang:
+        raise ValueError(
+            f"Kolom dataset tidak ditemukan: {kolom_hilang}"
+        )
+
     data["Tahun"] = pd.to_numeric(
-        data["Tahun"],
-        errors="coerce"
+        data["Tahun"], errors="coerce"
     )
 
     data["Persentase"] = pd.to_numeric(
-        data["Persentase"],
-        errors="coerce"
+        data["Persentase"], errors="coerce"
     )
 
     data["Wilayah"] = (
@@ -86,7 +113,12 @@ def load_data():
     )
 
     data = data.dropna(
-        subset=["Tahun", "Persentase", "Wilayah"]
+        subset=[
+            "Tahun",
+            "Persentase",
+            "Wilayah",
+            "Klasifikasi_Daerah"
+        ]
     )
 
     return data
@@ -120,10 +152,7 @@ st.sidebar.caption(
     "Pilih data yang ingin dianalisis."
 )
 
-# Filter tahun
-tahun_list = sorted(
-    df["Tahun"].unique()
-)
+tahun_list = sorted(df["Tahun"].unique())
 
 tahun_pilihan = st.sidebar.selectbox(
     "Tahun Pengamatan",
@@ -132,9 +161,8 @@ tahun_pilihan = st.sidebar.selectbox(
     format_func=lambda x: str(int(x))
 )
 
-# Filter klasifikasi daerah
 klasifikasi_list = sorted(
-    df["Klasifikasi_Daerah"].dropna().unique()
+    df["Klasifikasi_Daerah"].unique()
 )
 
 klasifikasi_pilihan = st.sidebar.selectbox(
@@ -142,7 +170,6 @@ klasifikasi_pilihan = st.sidebar.selectbox(
     klasifikasi_list
 )
 
-# Filter provinsi
 provinsi_list = sorted(
     df.loc[
         df["Wilayah"].str.upper() != "INDONESIA",
@@ -169,22 +196,18 @@ st.sidebar.caption(
 # 6. PERSIAPAN DATA
 # =====================================================
 
-# Data berdasarkan tahun
 data_tahun = df[
     df["Tahun"] == tahun_pilihan
 ].copy()
 
-# Data berdasarkan klasifikasi
 data_filter = data_tahun[
     data_tahun["Klasifikasi_Daerah"] == klasifikasi_pilihan
 ].copy()
 
-# Mengeluarkan data Indonesia dari perbandingan provinsi
 data_provinsi = data_filter[
     data_filter["Wilayah"].str.upper() != "INDONESIA"
 ].copy()
 
-# Filter provinsi
 if provinsi_pilihan != "Semua Provinsi":
 
     data_provinsi = data_provinsi[
@@ -192,12 +215,13 @@ if provinsi_pilihan != "Semua Provinsi":
     ].copy()
 
 # Data nasional untuk grafik tren
+
 data_nasional = df[
     df["Wilayah"].str.upper() == "INDONESIA"
 ].copy()
 
-# Data perkotaan dan perdesaan untuk analisis hubungan
-# Tidak mengikuti filter klasifikasi daerah
+# Data perkotaan dan perdesaan
+# Tidak mengikuti filter klasifikasi sidebar
 
 data_kota_desa = data_tahun[
     data_tahun["Klasifikasi_Daerah"].isin(
@@ -209,7 +233,6 @@ data_kota_desa = data_kota_desa[
     data_kota_desa["Wilayah"].str.upper() != "INDONESIA"
 ]
 
-# Filter provinsi tetap berlaku
 if provinsi_pilihan != "Semua Provinsi":
 
     data_kota_desa = data_kota_desa[
@@ -250,16 +273,10 @@ else:
     nilai_tertinggi = None
 
 with col1:
-    st.metric(
-        "Tahun Pengamatan",
-        int(tahun_pilihan)
-    )
+    st.metric("Tahun Pengamatan", int(tahun_pilihan))
 
 with col2:
-    st.metric(
-        "Jumlah Provinsi",
-        jumlah_provinsi
-    )
+    st.metric("Jumlah Provinsi", jumlah_provinsi)
 
 with col3:
     st.metric(
@@ -273,7 +290,6 @@ with col4:
         f"{nilai_tertinggi:.2f}%"
         if nilai_tertinggi is not None else "-"
     )
-
     st.caption(nama_tertinggi)
 
 st.divider()
@@ -311,10 +327,7 @@ with kiri:
 
             ax.set_xlabel("Persentase (%)")
             ax.set_ylabel("Provinsi")
-
-            ax.set_title(
-                f"Tahun {int(tahun_pilihan)}"
-            )
+            ax.set_title(f"Tahun {int(tahun_pilihan)}")
 
             ax.spines["top"].set_visible(False)
             ax.spines["right"].set_visible(False)
@@ -324,10 +337,7 @@ with kiri:
             plt.close(fig)
 
         else:
-
-            st.warning(
-                "Data provinsi tidak tersedia."
-            )
+            st.warning("Data provinsi tidak tersedia.")
 
 # =====================================================
 # 9. GRAFIK 2: TREN NASIONAL
@@ -363,16 +373,12 @@ with kanan:
                     marker="o",
                     linewidth=2.5,
                     label=klasifikasi,
-                    color=warna.get(
-                        klasifikasi,
-                        "#527DAA"
-                    )
+                    color=warna.get(klasifikasi, "#527DAA")
                 )
 
         ax.set_xlabel("Tahun")
         ax.set_ylabel("Persentase (%)")
         ax.set_title("Tren Tahun 2015–2025")
-
         ax.legend(fontsize=8)
 
         plt.tight_layout()
@@ -385,9 +391,7 @@ with kanan:
 
 st.divider()
 
-st.subheader(
-    "Distribusi dan Perbandingan Wilayah"
-)
+st.subheader("Distribusi dan Perbandingan Wilayah")
 
 kiri, kanan = st.columns(2)
 
@@ -420,10 +424,7 @@ with kiri:
             plt.close(fig)
 
         else:
-
-            st.warning(
-                "Data distribusi tidak tersedia."
-            )
+            st.warning("Data distribusi tidak tersedia.")
 
 # =====================================================
 # 11. GRAFIK 4: PERKOTAAN DAN PERDESAAN
@@ -438,10 +439,7 @@ with kanan:
         )
 
         kolom_daerah = [
-            kolom for kolom in [
-                "Perkotaan",
-                "Perdesaan"
-            ]
+            kolom for kolom in ["Perkotaan", "Perdesaan"]
             if kolom in pivot_kota_desa.columns
         ]
 
@@ -459,17 +457,12 @@ with kanan:
             data_plot.plot(
                 kind="bar",
                 ax=ax,
-                color=["#527DAA", "#8FCF70"][
-                    :len(kolom_daerah)
-                ]
+                color=["#527DAA", "#8FCF70"][:len(kolom_daerah)]
             )
 
             ax.set_xlabel("Provinsi")
             ax.set_ylabel("Persentase (%)")
-
-            ax.legend(
-                title="Klasifikasi Daerah"
-            )
+            ax.legend(title="Klasifikasi Daerah")
 
             plt.xticks(rotation=90)
 
@@ -478,10 +471,7 @@ with kanan:
             plt.close(fig)
 
         else:
-
-            st.warning(
-                "Data perbandingan tidak tersedia."
-            )
+            st.warning("Data perbandingan tidak tersedia.")
 
 # =====================================================
 # 12. GRAFIK 5: HUBUNGAN PERKOTAAN DAN PERDESAAN
@@ -507,10 +497,7 @@ with kiri:
         }.issubset(pivot_kota_desa.columns):
 
             data_hubungan = pivot_kota_desa.dropna(
-                subset=[
-                    "Perkotaan",
-                    "Perdesaan"
-                ]
+                subset=["Perkotaan", "Perdesaan"]
             ).reset_index()
 
             if len(data_hubungan) >= 2:
@@ -528,10 +515,7 @@ with kiri:
 
                 ax.set_xlabel("Perkotaan (%)")
                 ax.set_ylabel("Perdesaan (%)")
-
-                ax.set_title(
-                    f"Tahun {int(tahun_pilihan)}"
-                )
+                ax.set_title(f"Tahun {int(tahun_pilihan)}")
 
                 plt.tight_layout()
                 st.pyplot(fig)
@@ -539,9 +523,7 @@ with kiri:
 
                 korelasi = data_hubungan[
                     "Perkotaan"
-                ].corr(
-                    data_hubungan["Perdesaan"]
-                )
+                ].corr(data_hubungan["Perdesaan"])
 
                 st.metric(
                     "Nilai Korelasi",
@@ -558,8 +540,7 @@ with kiri:
 
                 st.warning(
                     "Data belum cukup untuk membandingkan "
-                    "Perkotaan dan Perdesaan. "
-                    "Pilih Semua Provinsi."
+                    "Perkotaan dan Perdesaan. Pilih Semua Provinsi."
                 )
 
         else:
@@ -577,9 +558,7 @@ with kanan:
 
     with st.container(border=True):
 
-        st.markdown(
-            "#### 6. Heatmap Korelasi"
-        )
+        st.markdown("#### 6. Heatmap Korelasi")
 
         data_heatmap = data_tahun[
             data_tahun["Wilayah"].str.upper() != "INDONESIA"
@@ -613,10 +592,7 @@ with kanan:
             plt.close(fig)
 
         else:
-
-            st.warning(
-                "Data belum cukup untuk heatmap."
-            )
+            st.warning("Data belum cukup untuk heatmap.")
 
 # =====================================================
 # 14. TABEL DATA
@@ -624,9 +600,7 @@ with kanan:
 
 st.divider()
 
-st.subheader(
-    "Detail Data Penggunaan Komputer"
-)
+st.subheader("Detail Data Penggunaan Komputer")
 
 st.caption(
     f"Tahun: {int(tahun_pilihan)} | "
